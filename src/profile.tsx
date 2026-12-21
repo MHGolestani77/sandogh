@@ -7,9 +7,9 @@ const F=(n:number)=>n.toLocaleString('fa-IR')
 const T=(n:number)=>F(n)+' تومان'
 const names=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند']
 const M=(k:number)=>names[k%12]+' '+Math.floor(k/12).toLocaleString('fa-IR',{useGrouping:false})
-type Props={d:Data;pay:(d:Data,id:number)=>void;editMember:(m:Member)=>void;editLoan:(d:Data,id:number,l?:Loan)=>void}
+type Props={d:Data;pay:(d:Data,id:number)=>void;editMember:(m:Member)=>void;editLoan:(d:Data,id:number,l?:Loan)=>void;earlyPay:(d:Data,l:Loan)=>void}
 
-export function Profile({d,pay,editMember,editLoan}:Props){
+export function Profile({d,pay,editMember,editLoan,earlyPay}:Props){
   const id=Number(useParams().id), m=d.members.find(x=>x.id===id)
   const [tab,setTab]=useState(0)
   if(!m) return <p>عضو پیدا نشد.</p>
@@ -55,14 +55,14 @@ export function Profile({d,pay,editMember,editLoan}:Props){
           <progress value={paid} max={total}/>
           <div className="line"><span>پرداخت‌شده {F(paid)}</span><span>مانده {F(total-paid)}</span></div>
           <small>{F(c.filter(x=>x.paid<x.amount).length)} قسط باقیمانده از {F(l.count)}{next&&' · سررسید بعدی '+M(next.month)}</small>
-          {!s.exit&&<div className="row"><button onClick={()=>editLoan(d,id,l)}>ویرایش</button><button className="danger" onClick={()=>{if(confirm('این وام حذف شود؟'))db.loans.delete(l.id!)}}>حذف</button></div>}
+          {!s.exit&&<div className="row">{next&&<button className="main" onClick={()=>earlyPay(d,l)}>پرداخت زودتر قسط</button>}<button onClick={()=>editLoan(d,id,l)}>ویرایش</button><button className="danger" onClick={()=>{if(confirm('این وام حذف شود؟'))db.loans.delete(l.id!)}}>حذف</button></div>}
         </div>})}
     </div>
     <div className={section(1)}><div className="card">{s.charges.map((c,i)=>{
       const [t,k]=c.paid===c.amount?['پرداخت‌شده','ok']:c.month<now?['معوق','bad']:c.paid?['ناقص','warn']:['سررسیدنشده','']
       return <div className="line" key={i}><div><b>{c.loan?'قسط وام':'حق عضویت'}</b><small>{M(c.month)}</small></div><div className="end"><b>{F(c.amount)}</b><span className={'badge '+k}>{t}</span></div></div>})}</div></div>
     <div className={section(2)}><div className="card">{!payments.length&&<p>واریزی ثبت نشده است.</p>}
-      {[...payments].reverse().map(p=><div className="line" key={p.id}><span>{new Date(p.date).toLocaleDateString('fa-IR',{dateStyle:'long'})}</span><b className="ok">{T(p.amount)}</b></div>)}</div></div>
+      {[...payments].reverse().map(p=><div className="line" key={p.id}><span>{new Date(p.date).toLocaleString('fa-IR',{dateStyle:'long',timeStyle:'short'})}</span><b className="ok">{T(p.amount)}</b></div>)}</div></div>
 
     <div className="row">
       <button onClick={()=>print()}>چاپ / ذخیره PDF</button>

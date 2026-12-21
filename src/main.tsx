@@ -77,6 +77,20 @@ async function pay(d:Data,id?:number){
   if(v&&toInt(v.amount)>0) await db.payments.add({memberId:id??Number(v.id),amount:toInt(v.amount),date:new Date().toISOString()})
 }
 
+async function earlyPay(d:Data,l:Loan){
+  const now=monthOf(), s=statement(d,l.memberId,now)
+  if(s.owed>0) return alert('ابتدا بدهی سررسیدشده را تسویه کنید: '+T(s.owed))
+  const next=s.charges.filter(c=>c.loan===l.id&&c.month>now&&c.paid<c.amount)
+  if(!next.length) return alert('قسطی برای پرداخت زودتر نمانده است')
+  const v=await form('پرداخت زودتر از موعد',[{k:'n',label:`تعداد اقساط (حداکثر ${next.length})`,type:'num',v:1}])
+  if(!v) return
+  const n=toInt(v.n)
+  if(n<1||n>next.length) return alert('تعداد اقساط نادرست است')
+  const pick=next.slice(0,n), total=sum(pick.map(c=>c.amount-c.paid)), amount=Math.max(0,total-s.credit)
+  if(!confirm(`مبلغ اقساط: ${T(total)}\nاز بستانکاری: ${T(total-amount)}\nدریافتی از عضو: ${T(amount)}\nثبت شود؟`)) return
+  await db.payments.add({memberId:l.memberId,amount,date:new Date().toISOString(),loan:l.id,inst:pick.map(c=>c.i!)})
+}
+
 function Home({d}:{d:Data}){
   const now=monthOf(), all=d.members.map(m=>statement(d,m.id!,now))
   const stats:[string,number][]=[['موجودی صندوق',balance(d)],['پس‌انداز اعضا',sum(all.map(s=>s.savings))],['مانده وام‌ها',sum(all.map(s=>s.loanLeft))],['کارمزد دریافتی',feeIncome(d,now)],
@@ -142,7 +156,7 @@ function Settings({d}:{d:Data}){
   function csv(){
     const q=(x:unknown)=>'"'+String(x).replace(/^([=+\-@])/,"'$1").replace(/"/g,'""')+'"'
     const name=(id:number)=>d.members.find(m=>m.id===id)?.name??''
-    const rows=[['نوع','عضو','مبلغ','تاریخ'],...d.payments.map(p=>['پرداخت',name(p.memberId),p.amount,new Date(p.date).toLocaleDateString('fa-IR')]),
+    const rows=[['نوع','عضو','مبلغ','تاریخ'],...d.payments.map(p=>['پرداخت',name(p.memberId),p.amount,new Date(p.date).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'})]),
       ...d.loans.map(l=>[l.old?'وام قبلی':'وام',name(l.memberId),l.amount,M(l.start)]),...d.exits.map(e=>['خروج',name(e.memberId),e.payout,M(e.month)])]
     download('sandogh.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')
   }
@@ -172,11 +186,20 @@ function Settings({d}:{d:Data}){
     if(!/^[0-9۰-۹]{4,}$/.test(v.p)) return alert('حداقل ۴ رقم وارد کنید')
     localStorage.pin=await hash(v.p)
   }
+  async function reset(){
+    const v=await form('همه اعضا، وام‌ها و تراکنش‌ها برای همیشه پاک می‌شوند. اول پشتیبان بگیرید.',[{k:'w',label:'برای تأیید بنویسید: حذف'}],'پاک شود')
+    if(!v) return
+    if(v.w!=='حذف') return alert('کلمه تأیید نادرست است؛ چیزی پاک نشد')
+    await db.transaction('rw',names.map(n=>db.table(n)),async()=>{for(const n of names) await db.table(n).clear()})
+    localStorage.removeItem('lastBackup')
+    alert('همه اطلاعات پاک شد')
+  }
   return <div className="card">
     <button onClick={opening}>موجودی اولیه</button><button onClick={fee}>تغییر حق عضویت</button>
     <label>ظاهر<select defaultValue={localStorage.theme??''} onChange={e=>{localStorage.theme=e.target.value;theme()}}><option value="">مطابق دستگاه</option><option value="light">روشن</option><option value="dark">تیره</option></select></label>
     <button onClick={pin}>قفل PIN</button><button onClick={backup}>دریافت پشتیبان</button><button onClick={csv}>خروجی CSV</button>
     <label>بازیابی پشتیبان<input type="file" accept=".json" onChange={e=>restore(e.target.files?.[0])}/></label>
+    <button className="danger" onClick={reset}>ریست (پاک کردن همه اطلاعات)</button>
     <span>نسخه برنامه: {V}</span>
     <span>نصب در iOS: در Safari دکمه Share و سپس Add to Home Screen.</span>
   </div>
@@ -197,7 +220,7 @@ function App(){
   const stale=d.members.length>0&&Date.now()-Number(localStorage.lastBackup??0)>30*864e5
   return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق قرض‌الحسنه قدس</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/ledger','گردش','M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
     <main>{stale&&<p className="warn">بیش از ۳۰ روز است پشتیبان نگرفته‌اید. <Link to="/settings">پشتیبان‌گیری</Link></p>}
-      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Profile d={d} pay={pay} editMember={editMember} editLoan={editLoan}/>}/><Route path="/ledger" element={<Ledger d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
+      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Profile d={d} pay={pay} editMember={editMember} editLoan={editLoan} earlyPay={earlyPay}/>}/><Route path="/ledger" element={<Ledger d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
     <button className="fab main" aria-label="ثبت پرداخت" onClick={()=>pay(d)}>＋ پرداخت</button></HashRouter>
 }
 createRoot(document.getElementById('root')!).render(<Lock><App/></Lock>)

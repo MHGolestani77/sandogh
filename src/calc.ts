@@ -1,6 +1,6 @@
 export type Member={id?:number;name:string;phone:string;join:number;note?:string;feeFrom?:number;saved?:number}
 export type Loan={id?:number;memberId:number;amount:number;fee:number;count:number;start:number;upfront:boolean;old?:boolean;prepaid?:number;date?:string}
-export type Payment={id?:number;memberId:number;amount:number;date:string}
+export type Payment={id?:number;memberId:number;amount:number;date:string;loan?:number;inst?:number[]}
 export type Exit={id?:number;memberId:number;month:number;payout:number;date?:string}
 export type Fee={from:number;amount:number}
 export type Data={members:Member[];loans:Loan[];payments:Payment[];exits:Exit[];fees:Fee[];openings?:{id:number;amount:number}[]}
@@ -20,14 +20,23 @@ export function installments(l:Loan){
 }
 export function statement(d:Data,id:number,now:number){
   const m=d.members.find(x=>x.id===id)!, exit=d.exits.find(x=>x.memberId===id)
-  const charges:{month:number;amount:number;paid:number;loan?:number;pre?:boolean}[]=[]
+  const charges:{month:number;amount:number;paid:number;loan?:number;i?:number;pre?:boolean;early?:boolean}[]=[]
   for(let k=m.feeFrom??m.join;k<=(exit?.month??now);k++) charges.push({month:k,amount:feeAt(d.fees,k),paid:0})
   for(const l of d.loans.filter(x=>x.memberId===id))
-    installments(l).forEach((amount,i)=>charges.push({month:l.start+i,amount,paid:0,loan:l.id,pre:i<(l.prepaid??0)}))
+    installments(l).forEach((amount,i)=>charges.push({month:l.start+i,amount,paid:0,loan:l.id,i,pre:i<(l.prepaid??0)}))
   // قدیمی‌ترین اول؛ در هر ماه اول قسط
   charges.sort((a,b)=>a.month-b.month||Number(a.loan===undefined)-Number(b.loan===undefined))
-  let cash=sum(d.payments.filter(p=>p.memberId===id).map(p=>p.amount))
-  for(const c of charges){ if(c.pre){c.paid=c.amount;continue} if(c.month>now && !exit) continue; c.paid=exit?c.amount:Math.min(cash,c.amount); cash-=c.paid }
+  let cash=0
+  // پرداخت زودتر از موعد: اول همان اقساط انتخاب‌شده، باقی‌مانده مثل واریز عادی
+  for(const p of d.payments.filter(p=>p.memberId===id)){
+    let left=p.amount
+    for(const c of charges) if(c.loan!==undefined&&c.loan===p.loan&&p.inst?.includes(c.i!)){
+      c.early=true
+      if(!c.pre){ const x=Math.min(left,c.amount-c.paid); c.paid+=x; left-=x }
+    }
+    cash+=left
+  }
+  for(const c of charges){ if(c.pre){c.paid=c.amount;continue} if(c.month>now && !exit && !c.early) continue; const x=Math.min(cash,c.amount-c.paid); cash-=x; c.paid=exit?c.amount:c.paid+x }
   const due=charges.filter(c=>exit||c.month<=now)
   const owed=sum(due.map(c=>c.amount-c.paid))
   const overdue=sum(due.filter(c=>c.month<now).map(c=>c.amount-c.paid))
@@ -53,7 +62,7 @@ export function ledger(d:Data):Entry[]{
       if(l.upfront) rows.push({title:'کارمزد کسرشده از وام',memberId,amount:l.fee,...when})
     }
   }
-  for(const p of d.payments) rows.push({title:'واریز عضو',memberId:p.memberId,amount:p.amount,date:p.date||undefined})
+  for(const p of d.payments) if(p.amount) rows.push({title:p.inst?'پرداخت زودتر قسط':'واریز عضو',memberId:p.memberId,amount:p.amount,date:p.date||undefined})
   for(const e of d.exits) rows.push({title:'تسویه خروج عضو',memberId:e.memberId,amount:-e.payout,...at(e.date,e.month)})
   rows.sort((a,b)=>(a.date??'').localeCompare(b.date??''))
   const opening=d.openings?.[0]?.amount

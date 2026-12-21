@@ -11,7 +11,7 @@ export function validate(j:any):Data{
   const ids=new Set(rows('members',m=>typeof m.name==='string'&&typeof m.phone==='string'&&int(m.join)&&int(m.saved??0)&&int(m.feeFrom??0)).map(m=>m.id))
   const own=(x:any)=>ids.has(x.memberId)
   rows('loans',l=>own(l)&&int(l.amount)&&int(l.fee)&&int(l.start)&&int(l.count)&&l.count>0&&l.count<=600&&int(l.prepaid??0)&&typeof l.upfront==='boolean')
-  rows('payments',p=>own(p)&&int(p.amount)&&!isNaN(Date.parse(p.date)))
+  rows('payments',p=>own(p)&&int(p.amount)&&!isNaN(Date.parse(p.date))&&(p.inst===undefined||(Array.isArray(p.inst)&&p.inst.every(int))))
   rows('exits',e=>own(e)&&int(e.month)&&int(e.payout))
   rows('fees',f=>int(f.amount),'from')
   rows('openings',o=>int(o.amount))

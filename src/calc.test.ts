@@ -31,3 +31,11 @@ test('پرداخت وام از موجودی کم می‌شود و در گردش 
 test('تاریخ تقریبی در همان ماه شمسی است',()=>{
   for(let k=1400*12;k<1420*12;k++) expect(monthOf(new Date(monthDate(k)))).toBe(k)
 })
+test('پرداخت زودتر قسط، با پول و با بستانکاری',()=>{
+  const base:Data={members:[{id:1,name:'الف',phone:'',join:10,feeFrom:99}],loans:[loan],payments:[{memberId:1,amount:2_040_000,date:''}],exits:[],fees:[]}
+  const early={memberId:1,amount:2_040_000,date:'',loan:1,inst:[1]}
+  const s=statement({...base,payments:[...base.payments,early]},1,10)
+  expect([s.loanLeft,s.credit,s.owed]).toEqual([16_320_000,0,0])
+  const c=statement({...base,payments:[{memberId:1,amount:4_080_000,date:''},{...early,amount:0}]},1,10)
+  expect([c.loanLeft,c.credit]).toEqual([16_320_000,0])
+})

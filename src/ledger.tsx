@@ -6,7 +6,7 @@ export function Ledger({d}:{d:Data}){
   let total=0
   // مانده از قدیم به جدید حساب می‌شود و نمایش از جدید به قدیم است
   const rows=ledger(d).map(x=>({...x,after:total+=x.amount})).reverse()
-  const day=(s:string,approx?:boolean)=>new Date(s).toLocaleDateString('fa-IR',approx?{year:'numeric',month:'long'}:{dateStyle:'long'})
+  const day=(s:string,approx?:boolean)=>new Date(s).toLocaleString('fa-IR',approx?{year:'numeric',month:'long'}:{dateStyle:'long',timeStyle:'short'})
   return <div className="card">
     <b>گردش صندوق · موجودی {T(total)}</b>
     {!rows.length&&<p>هنوز گردشی ثبت نشده است.</p>}
