@@ -4,6 +4,7 @@ import {HashRouter,Routes,Route,NavLink,Link,useParams} from 'react-router-dom'
 import {useLiveQuery} from 'dexie-react-hooks'
 import {registerSW} from 'virtual:pwa-register'
 import '@fontsource/vazirmatn/400.css'
+import '@fontsource/vazirmatn/500.css'
 import '@fontsource/vazirmatn/700.css'
 import './app.css'
 import {db,names,readAll} from './db'
@@ -74,7 +75,13 @@ function Home({d}:{d:Data}){
   const now=monthOf(), all=d.members.map(m=>statement(d,m.id!,now))
   const stats:[string,number][]=[['موجودی صندوق',balance(d)],['پس‌انداز اعضا',sum(all.map(s=>s.savings))],['مانده وام‌ها',sum(all.map(s=>s.loanLeft))],['کارمزد دریافتی',feeIncome(d,now)],
     ['وصولی این ماه',sum(d.payments.filter(p=>monthOf(new Date(p.date))===now).map(p=>p.amount))],['معوقات',sum(all.map(s=>s.overdue))]]
-  return <div className="grid">{stats.map(([t,v])=><div className="card" key={t}><span>{t}</span><b>{T(v)}</b></div>)}</div>
+  const cash=balance(d), lent=sum(all.map(s=>s.loanLeft)), pct=cash+lent?Math.round(cash/(cash+lent)*100):100
+  return <>
+    <section className="hero"><span>موجودی صندوق</span><b>{T(cash)}</b>
+      <div className="bar"><i style={{width:pct+'%'}}/></div>
+      <div className="legend"><span>نقد: {pct.toLocaleString('fa-IR')}٪</span><span>در گردش وام: {T(lent)}</span></div></section>
+    <div className="grid">{stats.slice(1).map(([t,v])=><div className="card stat" key={t}><span>{t}</span><b className={t==='معوقات'&&v?'bad':''}>{T(v)}</b></div>)}</div>
+  </>
 }
 
 function Members({d,debtors}:{d:Data;debtors?:boolean}){
@@ -97,17 +104,17 @@ function Members({d,debtors}:{d:Data;debtors?:boolean}){
     {!debtors&&<button className="main" onClick={()=>editMember()}>افزودن عضو</button>}
     {!list.length&&<p>{debtors?'بدهکاری وجود ندارد.':'هنوز عضوی ثبت نشده است.'}</p>}
     <div className="grid">{list.map(({m,s})=><div className="card" key={m.id}>
-      <b>{m.name}</b><span>{m.phone}</span>
-      <span className={s.overdue?'bad':s.owed?'warn':'ok'}>{s.exit?'خارج‌شده':s.overdue?'معوق':s.owed?'در انتظار پرداخت':'تسویه'}</span>
-      <span>قابل پرداخت: {T(Math.max(0,s.owed-s.credit))}</span>
+      <div className="who"><b>{m.name.charAt(0)}</b><div><strong>{m.name}</strong><small>{m.phone}</small></div>
+      <span className={'badge '+(s.overdue?'bad':s.owed?'warn':'ok')}>{s.exit?'خارج‌شده':s.overdue?'معوق':s.owed?'در انتظار پرداخت':'تسویه'}</span></div>
+      <span className="due">قابل پرداخت: {T(Math.max(0,s.owed-s.credit))}</span>
       <span>پس‌انداز: {T(s.savings)} | بستانکاری: {T(s.credit)}</span>
       <Link to={'/statement/'+m.id}>صورت‌حساب</Link>
       {d.loans.filter(l=>l.memberId===m.id).map(l=>{
         const c=s.charges.filter(x=>x.loan===l.id), paid=sum(c.map(x=>x.paid)), next=c.find(x=>x.paid<x.amount), total=sum(installments(l))
         return <div key={l.id}><span>وام {T(l.amount)}، مانده {T(total-paid)}، {c.filter(x=>x.paid<x.amount).length} قسط{next&&`، سررسید ${M(next.month)}`}</span><progress value={paid} max={total}/>
-          {!s.exit&&!debtors&&<div className="row"><button onClick={()=>editLoan(d,m.id!,l)}>ویرایش وام</button><button onClick={()=>removeLoan(l)}>حذف وام</button></div>}</div>})}
+          {!s.exit&&!debtors&&<div className="row"><button onClick={()=>editLoan(d,m.id!,l)}>ویرایش وام</button><button className="danger" onClick={()=>removeLoan(l)}>حذف وام</button></div>}</div>})}
       {!s.exit&&<div className="row"><button className="main" onClick={()=>pay(d,m.id)}>ثبت پرداخت</button>
-        {!debtors&&<><button onClick={()=>{if(!s.loanLeft||confirm('این عضو وام فعال دارد. ادامه می‌دهید؟'))editLoan(d,m.id!)}}>وام جدید</button><button onClick={()=>editMember(m)}>ویرایش</button><button onClick={()=>undo(m.id!)}>حذف آخرین پرداخت</button><button onClick={()=>leave(m.id!)}>خروج</button></>}</div>}
+        {!debtors&&<><button onClick={()=>{if(!s.loanLeft||confirm('این عضو وام فعال دارد. ادامه می‌دهید؟'))editLoan(d,m.id!)}}>وام جدید</button><button onClick={()=>editMember(m)}>ویرایش</button><button className="danger" onClick={()=>undo(m.id!)}>حذف آخرین پرداخت</button><button className="danger" onClick={()=>leave(m.id!)}>خروج</button></>}</div>}
     </div>)}</div>
   </>
 }
@@ -184,7 +191,7 @@ function App(){
   const d=useLiveQuery(readAll) as Data|undefined
   if(!d) return <p>در حال بارگذاری…</p>
   const stale=d.members.length>0&&Date.now()-Number(localStorage.lastBackup??0)>30*864e5
-  return <HashRouter><nav>{[['/','داشبورد'],['/collect','وصولی ماه'],['/members','اعضا'],['/settings','تنظیمات']].map(([to,t])=><NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
+  return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق خانوادگی</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
     <main>{stale&&<p className="warn">بیش از ۳۰ روز است پشتیبان نگرفته‌اید. <Link to="/settings">پشتیبان‌گیری</Link></p>}
       <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/statement/:id" element={<Statement d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
     <button className="fab main" aria-label="ثبت پرداخت" onClick={()=>pay(d)}>＋ پرداخت</button></HashRouter>
