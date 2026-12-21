@@ -1,0 +1,11 @@
+import {defineConfig} from 'vite'
+import react from '@vitejs/plugin-react'
+import tailwind from '@tailwindcss/vite'
+import {VitePWA} from 'vite-plugin-pwa'
+const base = process.env.BASE_PATH || '/'
+export default defineConfig({base, plugins:[react(), tailwind(), VitePWA({
+  registerType:'prompt',
+  pwaAssets:{image:'public/icon.svg'},
+  manifest:{name:'صندوق وام خانوادگی',short_name:'صندوق',lang:'fa',dir:'rtl',display:'standalone',start_url:base,scope:base,theme_color:'#14532d',background_color:'#14532d'},
+  workbox:{globPatterns:['**/*.{js,css,html,woff,woff2,png,svg,ico}']}
+})]})

@@ -1,0 +1,23 @@
+import {test,expect} from 'vitest'
+import {installments,loanFee,statement,balance,toInt,Data} from './calc'
+const loan={id:1,memberId:1,amount:20_000_000,fee:400_000,count:10,start:10,upfront:false}
+const d:Data={members:[{id:1,name:'الف',phone:'',join:10}],loans:[loan],payments:[{memberId:1,amount:2_100_000,date:''}],exits:[],fees:[]}
+test('کارمزد و اقساط',()=>{
+  expect(loanFee(20_000_000)).toBe(400_000)
+  expect(installments(loan)).toEqual(Array(10).fill(2_040_000))
+  expect(installments({...loan,count:3}).at(-1)).toBe(6_800_000)
+})
+test('اول قسط، بعد حق عضویت',()=>{
+  const s=statement(d,1,10)
+  expect([s.savings,s.owed,s.loanLeft]).toEqual([60_000,40_000,18_360_000])
+})
+test('مازاد بستانکاری و موجودی',()=>{
+  expect(statement({...d,loans:[]},1,10).credit).toBe(2_000_000)
+  expect(balance(d)).toBe(-17_900_000)
+})
+test('ارقام فارسی',()=>expect(toInt('۲٬۰۰۰')).toBe(2000))
+test('وام قبلی از موجودی کم نمی‌شود',()=>{
+  const old={...d,payments:[],loans:[{...loan,old:true,prepaid:4}],openings:[{id:1,amount:5_000_000}]}
+  expect(balance(old)).toBe(5_000_000)
+  expect(statement(old,1,10).loanLeft).toBe(12_240_000)
+})

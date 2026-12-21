@@ -1,0 +1,4 @@
+{"name":"sandogh","private":true,"type":"module",
+"scripts":{"dev":"vite","build":"tsc --noEmit && vite build","test":"vitest run"},
+"dependencies":{"@fontsource/vazirmatn":"^5","dexie":"^4","dexie-react-hooks":"^1","react":"^18","react-dom":"^18","react-router-dom":"^6"},
+"devDependencies":{"@tailwindcss/vite":"^4","tailwindcss":"^4","@types/react":"^18","@types/react-dom":"^18","@vite-pwa/assets-generator":"^0.2","@vitejs/plugin-react":"^4","typescript":"^5","vite":"^6","vite-plugin-pwa":"^0.21","vitest":"^3"}}

@@ -1,0 +1,177 @@
+import {useState,ReactNode} from 'react'
+import {createRoot} from 'react-dom/client'
+import {HashRouter,Routes,Route,NavLink,Link,useParams} from 'react-router-dom'
+import {useLiveQuery} from 'dexie-react-hooks'
+import {registerSW} from 'virtual:pwa-register'
+import '@fontsource/vazirmatn/400.css'
+import '@fontsource/vazirmatn/700.css'
+import './app.css'
+import {db,names,readAll} from './db'
+import {Data,Member,Loan,monthOf,statement,balance,feeIncome,loanFee,installments,sum,toInt} from './calc'
+import {validate} from './validate'
+import {form} from './form'
+
+const update=registerSW({onNeedRefresh(){ if(confirm('نسخه جدید آماده است. به‌روزرسانی شود؟')) update(true) }})
+navigator.storage?.persist?.()
+const T=(n:number)=>n.toLocaleString('fa-IR')+' تومان'
+const M=(k:number)=>`${Math.floor(k/12)}/${k%12+1}`
+const parseM=(s:string)=>{const [y,m]=s.split('/').map(toInt);return y>=1300&&m>=1&&m<=12?y*12+m-1:null}
+const theme=(t=localStorage.theme)=>{document.documentElement.style.colorScheme=t||'light dark'}
+theme()
+const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(toInt(s))+':'+s.length)))).join('.')
+function download(name:string,text:string,type:string){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click()
+}
+
+async function editMember(m?:Member){
+  const now=monthOf()
+  const v=await form(m?'ویرایش عضو':'عضو جدید',[
+    {k:'name',label:'نام',v:m?.name},{k:'phone',label:'موبایل',type:'num',v:m?.phone},{k:'note',label:'توضیحات',v:m?.note},
+    {k:'join',label:'ماه عضویت',v:M(m?.join??now)},{k:'feeFrom',label:'محاسبه حق عضویت در برنامه از ماه',v:M(m?.feeFrom??m?.join??now)},
+    {k:'saved',label:'پس‌انداز قبل از این ماه',type:'num',v:m?.saved??0}])
+  if(!v) return
+  const join=parseM(v.join), feeFrom=parseM(v.feeFrom)
+  if(!v.name||join===null||feeFrom===null) return alert('نام یا ماه نادرست است (مثال: 1405/9)')
+  const row={name:v.name,phone:v.phone,note:v.note,join,feeFrom,saved:toInt(v.saved)}
+  if(m) await db.members.update(m.id!,row); else await db.members.add(row)
+}
+async function editLoan(d:Data,memberId:number,l?:Loan){
+  const v=await form(l?'ویرایش وام':'وام جدید',[
+    {k:'amount',label:'مبلغ وام',type:'num',v:l?.amount??20000000},{k:'count',label:'تعداد اقساط',type:'num',v:l?.count??10},
+    {k:'start',label:'ماه اولین قسط',v:M(l?.start??monthOf()+1)},{k:'upfront',label:'کارمزد هنگام پرداخت کسر شود',type:'check',v:l?.upfront},
+    {k:'old',label:'وام قبلی (از موجودی کم نشود)',type:'check',v:l?.old},{k:'prepaid',label:'اقساط پرداخت‌شده قبلی (فقط وام قبلی)',type:'num',v:l?.prepaid??0}])
+  if(!v) return
+  const amount=toInt(v.amount), count=toInt(v.count), start=parseM(v.start), old=!!v.old, prepaid=old?toInt(v.prepaid):0
+  if(!amount||count<1||count>600||prepaid>count||start===null) return alert('مقادیر وام نادرست است')
+  const row:Loan={...(l?.id?{id:l.id}:{}),memberId,amount,count,start,old,prepaid,upfront:!!v.upfront,fee:l&&l.amount===amount?l.fee:loanFee(amount)}
+  if(balance({...d,loans:[...d.loans.filter(x=>x.id!==l?.id),row]})<0) return alert('موجودی صندوق کافی نیست')
+  await db.loans.put(row)
+}
+async function pay(d:Data,id?:number){
+  const active=d.members.filter(m=>!d.exits.some(e=>e.memberId===m.id))
+  if(!active.length) return alert('ابتدا عضو اضافه کنید')
+  const s=id?statement(d,id,monthOf()):null
+  const v=await form('ثبت پرداخت',[...(id?[]:[{k:'id',label:'عضو',options:active.map(m=>[String(m.id),m.name] as [string,string])}]),
+    {k:'amount',label:'مبلغ دریافتی (تومان)',type:'num',v:s?Math.max(0,s.owed-s.credit)||'':''}])
+  if(v&&toInt(v.amount)>0) await db.payments.add({memberId:id??Number(v.id),amount:toInt(v.amount),date:new Date().toISOString()})
+}
+
+function Home({d}:{d:Data}){
+  const now=monthOf(), all=d.members.map(m=>statement(d,m.id!,now))
+  const stats:[string,number][]=[['موجودی صندوق',balance(d)],['پس‌انداز اعضا',sum(all.map(s=>s.savings))],['مانده وام‌ها',sum(all.map(s=>s.loanLeft))],['کارمزد دریافتی',feeIncome(d,now)],
+    ['وصولی این ماه',sum(d.payments.filter(p=>monthOf(new Date(p.date))===now).map(p=>p.amount))],['معوقات',sum(all.map(s=>s.overdue))]]
+  return <div className="grid">{stats.map(([t,v])=><div className="card" key={t}><span>{t}</span><b>{T(v)}</b></div>)}</div>
+}
+
+function Members({d,debtors}:{d:Data;debtors?:boolean}){
+  const now=monthOf()
+  async function leave(id:number){
+    const s=statement(d,id,now)
+    if(s.payout<0) return alert('ابتدا بدهی تسویه شود: '+T(-s.payout))
+    if(s.payout>balance(d)) return alert('موجودی صندوق کافی نیست')
+    if(confirm('خروج از صندوق و پرداخت '+T(s.payout)+'؟')) await db.exits.add({memberId:id,month:now,payout:s.payout})
+  }
+  async function undo(id:number){
+    const p=d.payments.filter(x=>x.memberId===id).at(-1)
+    if(!p||!confirm('آخرین پرداخت ('+T(p.amount)+') حذف شود؟')) return
+    if(p.amount>balance(d)) return alert('حذف، موجودی را منفی می‌کند')
+    await db.payments.delete(p.id!)
+  }
+  const removeLoan=async(l:Loan)=>{ if(confirm('وام '+T(l.amount)+' حذف شود؟ پرداخت‌ها به‌صورت بستانکاری می‌مانند.')) await db.loans.delete(l.id!) }
+  const list=d.members.map(m=>({m,s:statement(d,m.id!,now)})).filter(x=>!debtors||x.s.owed>x.s.credit)
+  return <>
+    {!debtors&&<button className="main" onClick={()=>editMember()}>افزودن عضو</button>}
+    {!list.length&&<p>{debtors?'بدهکاری وجود ندارد.':'هنوز عضوی ثبت نشده است.'}</p>}
+    <div className="grid">{list.map(({m,s})=><div className="card" key={m.id}>
+      <b>{m.name}</b><span>{m.phone}</span>
+      <span className={s.overdue?'bad':s.owed?'warn':'ok'}>{s.exit?'خارج‌شده':s.overdue?'معوق':s.owed?'در انتظار پرداخت':'تسویه'}</span>
+      <span>قابل پرداخت: {T(Math.max(0,s.owed-s.credit))}</span>
+      <span>پس‌انداز: {T(s.savings)} | بستانکاری: {T(s.credit)}</span>
+      <Link to={'/statement/'+m.id}>صورت‌حساب</Link>
+      {d.loans.filter(l=>l.memberId===m.id).map(l=>{
+        const c=s.charges.filter(x=>x.loan===l.id), paid=sum(c.map(x=>x.paid)), next=c.find(x=>x.paid<x.amount), total=sum(installments(l))
+        return <div key={l.id}><span>وام {T(l.amount)}، مانده {T(total-paid)}، {c.filter(x=>x.paid<x.amount).length} قسط{next&&`، سررسید ${M(next.month)}`}</span><progress value={paid} max={total}/>
+          {!s.exit&&!debtors&&<div className="row"><button onClick={()=>editLoan(d,m.id!,l)}>ویرایش وام</button><button onClick={()=>removeLoan(l)}>حذف وام</button></div>}</div>})}
+      {!s.exit&&<div className="row"><button className="main" onClick={()=>pay(d,m.id)}>ثبت پرداخت</button>
+        {!debtors&&<><button onClick={()=>{if(!s.loanLeft||confirm('این عضو وام فعال دارد. ادامه می‌دهید؟'))editLoan(d,m.id!)}}>وام جدید</button><button onClick={()=>editMember(m)}>ویرایش</button><button onClick={()=>undo(m.id!)}>حذف آخرین پرداخت</button><button onClick={()=>leave(m.id!)}>خروج</button></>}</div>}
+    </div>)}</div>
+  </>
+}
+
+function Statement({d}:{d:Data}){
+  const id=Number(useParams().id), m=d.members.find(x=>x.id===id)
+  if(!m) return <p>عضو پیدا نشد.</p>
+  const s=statement(d,id,monthOf())
+  return <div className="card"><b>صورت‌حساب {m.name}</b><span>تاریخ: {new Date().toLocaleDateString('fa-IR')}</span>
+    <span>پس‌انداز: {T(s.savings)}</span><span>مانده وام: {T(s.loanLeft)}</span><span>بدهی تا این ماه: {T(Math.max(0,s.owed-s.credit))}</span><span>بستانکاری: {T(s.credit)}</span>
+    <b>سررسیدها</b>{s.charges.map((c,i)=><div className="line" key={i}><span>{M(c.month)} {c.loan?'قسط':'حق عضویت'}</span><span>{T(c.amount)}</span><span>{c.paid===c.amount?'پرداخت‌شده':c.paid?'ناقص':c.month<monthOf()?'معوق':'سررسیدنشده'}</span></div>)}
+    <b>پرداخت‌ها</b>{d.payments.filter(p=>p.memberId===id).map(p=><div className="line" key={p.id}><span>{new Date(p.date).toLocaleDateString('fa-IR')}</span><span>{T(p.amount)}</span></div>)}
+    <button className="main" onClick={()=>print()}>چاپ / ذخیره PDF</button></div>
+}
+
+function Settings({d}:{d:Data}){
+  function backup(){
+    download('sandogh-backup.json',JSON.stringify({app:'sandogh',v:2,...d}),'application/json')
+    localStorage.lastBackup=Date.now()
+  }
+  function csv(){
+    const q=(x:unknown)=>'"'+String(x).replace(/^([=+\-@])/,"'$1").replace(/"/g,'""')+'"'
+    const name=(id:number)=>d.members.find(m=>m.id===id)?.name??''
+    const rows=[['نوع','عضو','مبلغ','تاریخ'],...d.payments.map(p=>['پرداخت',name(p.memberId),p.amount,new Date(p.date).toLocaleDateString('fa-IR')]),
+      ...d.loans.map(l=>[l.old?'وام قبلی':'وام',name(l.memberId),l.amount,M(l.start)]),...d.exits.map(e=>['خروج',name(e.memberId),e.payout,M(e.month)])]
+    download('sandogh.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')
+  }
+  async function restore(file?:File){
+    if(!file) return
+    try{
+      const j=validate(JSON.parse(await file.text())) as any
+      if(!confirm('همه داده‌های فعلی جایگزین شود؟')) return
+      await db.transaction('rw',names.map(n=>db.table(n)),async()=>{for(const n of names){await db.table(n).clear();await db.table(n).bulkAdd(j[n])}})
+    }catch{alert('فایل پشتیبان معتبر نیست')}
+  }
+  async function fee(){
+    const v=await form('حق عضویت از ماه بعد',[{k:'a',label:'مبلغ',type:'num',v:100000}])
+    if(v&&toInt(v.a)) await db.fees.put({from:monthOf()+1,amount:toInt(v.a)})
+  }
+  async function opening(){
+    const v=await form('موجودی اولیه صندوق',[{k:'a',label:'پول نقد موجود در شروع کار با برنامه',type:'num',v:d.openings?.[0]?.amount??0}])
+    if(!v) return
+    const row={id:1,amount:toInt(v.a)}
+    if(balance({...d,openings:[row]})<0) return alert('موجودی منفی می‌شود')
+    await db.openings.put(row)
+  }
+  async function pin(){
+    const v=await form('قفل PIN (خالی = حذف قفل)',[{k:'p',label:'PIN حداقل ۴ رقم',type:'pin'}])
+    if(!v) return
+    if(!v.p) return localStorage.removeItem('pin')
+    if(!/^[0-9۰-۹]{4,}$/.test(v.p)) return alert('حداقل ۴ رقم وارد کنید')
+    localStorage.pin=await hash(v.p)
+  }
+  return <div className="card">
+    <button onClick={opening}>موجودی اولیه</button><button onClick={fee}>تغییر حق عضویت</button>
+    <label>ظاهر<select defaultValue={localStorage.theme??''} onChange={e=>{localStorage.theme=e.target.value;theme()}}><option value="">مطابق دستگاه</option><option value="light">روشن</option><option value="dark">تیره</option></select></label>
+    <button onClick={pin}>قفل PIN</button><button onClick={backup}>دریافت پشتیبان</button><button onClick={csv}>خروجی CSV</button>
+    <label>بازیابی پشتیبان<input type="file" accept=".json" onChange={e=>restore(e.target.files?.[0])}/></label>
+    <span>نصب در iOS: در Safari دکمه Share و سپس Add to Home Screen.</span>
+  </div>
+}
+
+function Lock({children}:{children:ReactNode}){
+  const [open,setOpen]=useState(!localStorage.pin)
+  if(open) return <>{children}</>
+  return <main><button className="main" onClick={async()=>{
+    const v=await form('ورود',[{k:'p',label:'PIN',type:'pin'}])
+    if(v){ if(await hash(v.p)===localStorage.pin) setOpen(true); else alert('PIN نادرست است') }
+  }}>ورود با PIN</button></main>
+}
+
+function App(){
+  const d=useLiveQuery(readAll) as Data|undefined
+  if(!d) return <p>در حال بارگذاری…</p>
+  const stale=d.members.length>0&&Date.now()-Number(localStorage.lastBackup??0)>30*864e5
+  return <HashRouter><nav>{[['/','داشبورد'],['/collect','وصولی ماه'],['/members','اعضا'],['/settings','تنظیمات']].map(([to,t])=><NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
+    <main>{stale&&<p className="warn">بیش از ۳۰ روز است پشتیبان نگرفته‌اید. <Link to="/settings">پشتیبان‌گیری</Link></p>}
+      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/statement/:id" element={<Statement d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
+    <button className="fab main" aria-label="ثبت پرداخت" onClick={()=>pay(d)}>＋ پرداخت</button></HashRouter>
+}
+createRoot(document.getElementById('root')!).render(<Lock><App/></Lock>)
