@@ -11,6 +11,9 @@ import {db,names,readAll} from './db'
 import {Data,Member,Loan,monthOf,statement,balance,feeIncome,loanFee,installments,sum,toInt} from './calc'
 import {validate} from './validate'
 import {form} from './form'
+import {Profile} from './profile'
+const splash=document.getElementById('splash')
+setTimeout(()=>{splash?.classList.add('hide');setTimeout(()=>splash?.remove(),500)},1200)
 
 declare const __APP_VERSION__:string
 const V=__APP_VERSION__
@@ -89,7 +92,7 @@ function Home({d}:{d:Data}){
   </>
 }
 
-function Members({d,debtors,only}:{d:Data;debtors?:boolean;only?:number}){
+function Members({d,debtors}:{d:Data;debtors?:boolean}){
   const now=monthOf()
   async function leave(id:number){
     const s=statement(d,id,now)
@@ -104,15 +107,15 @@ function Members({d,debtors,only}:{d:Data;debtors?:boolean;only?:number}){
     await db.payments.delete(p.id!)
   }
   const removeLoan=async(l:Loan)=>{ if(confirm('وام '+T(l.amount)+' حذف شود؟ پرداخت‌ها به‌صورت بستانکاری می‌مانند.')) await db.loans.delete(l.id!) }
-  const list=d.members.map(m=>({m,s:statement(d,m.id!,now)})).filter(x=>only?x.m.id===only:!debtors||x.s.owed>x.s.credit)
-  if(!debtors&&!only) return <>
+  const list=d.members.map(m=>({m,s:statement(d,m.id!,now)})).filter(x=>!debtors||x.s.owed>x.s.credit)
+  if(!debtors) return <>
     <button className="main" onClick={()=>editMember()}>افزودن عضو</button>
     {!list.length&&<p>هنوز عضوی ثبت نشده است.</p>}
     <div className="grid" style={{marginTop:'.85rem'}}>{list.map(({m,s})=><Link className="card" key={m.id} to={'/member/'+m.id}>
       <div className="who"><b>{m.name.charAt(0)}</b><div><strong>{m.name}</strong><small>پس‌انداز: {T(s.savings)}</small></div><span className={'badge '+(s.overdue?'bad':s.owed?'warn':'ok')}>{s.exit?'خارج‌شده':s.overdue?'معوق':s.owed?'بدهکار':'تسویه'}</span></div></Link>)}</div>
   </>
   return <>
-    {!debtors&&!only&&<button className="main" onClick={()=>editMember()}>افزودن عضو</button>}
+    {!debtors&&<button className="main" onClick={()=>editMember()}>افزودن عضو</button>}
     {!list.length&&<p>{debtors?'بدهکاری وجود ندارد.':'هنوز عضوی ثبت نشده است.'}</p>}
     <div className="grid">{list.map(({m,s})=><div className="card" key={m.id}>
       <div className="who"><b>{m.name.charAt(0)}</b><div><strong>{m.name}</strong><small>{m.phone}</small></div>
@@ -128,22 +131,6 @@ function Members({d,debtors,only}:{d:Data;debtors?:boolean;only?:number}){
         {!debtors&&<><button onClick={()=>{if(!s.loanLeft||confirm('این عضو وام فعال دارد. ادامه می‌دهید؟'))editLoan(d,m.id!)}}>وام جدید</button><button onClick={()=>editMember(m)}>ویرایش</button><button className="danger" onClick={()=>undo(m.id!)}>حذف آخرین پرداخت</button><button className="danger" onClick={()=>leave(m.id!)}>خروج</button></>}</div>}
     </div>)}</div>
   </>
-}
-
-function Detail({d}:{d:Data}){
-  const id=Number(useParams().id)
-  return <><Link to="/members">بازگشت به اعضا</Link><Members d={d} only={id}/><Statement d={d}/></>
-}
-function Statement({d}:{d:Data}){
-  const id=Number(useParams().id), m=d.members.find(x=>x.id===id)
-  if(!m) return <p>عضو پیدا نشد.</p>
-  const s=statement(d,id,monthOf())
-  return <div className="card"><b>صورت‌حساب {m.name}</b><span>تاریخ: {new Date().toLocaleDateString('fa-IR')}</span>
-    <span>تاریخ عضویت: {M(m.join)}</span><span>دفعات دریافت وام: {d.loans.filter(l=>l.memberId===id).length.toLocaleString('fa-IR')}</span>
-    <span>پس‌انداز: {T(s.savings)}</span><span>مانده وام: {T(s.loanLeft)}</span><span>بدهی تا این ماه: {T(Math.max(0,s.owed-s.credit))}</span><span>بستانکاری: {T(s.credit)}</span>
-    <b>سررسیدها</b>{s.charges.map((c,i)=><div className="line" key={i}><span>{M(c.month)} {c.loan?'قسط':'حق عضویت'}</span><span>{T(c.amount)}</span><span>{c.paid===c.amount?'پرداخت‌شده':c.paid?'ناقص':c.month<monthOf()?'معوق':'سررسیدنشده'}</span></div>)}
-    <b>پرداخت‌ها</b>{d.payments.filter(p=>p.memberId===id).map(p=><div className="line" key={p.id}><span>{new Date(p.date).toLocaleDateString('fa-IR')}</span><span>{T(p.amount)}</span></div>)}
-    <button className="main" onClick={()=>print()}>چاپ / ذخیره PDF</button></div>
 }
 
 function Settings({d}:{d:Data}){
@@ -207,9 +194,9 @@ function App(){
   const d=useLiveQuery(readAll) as Data|undefined
   if(!d) return <p>در حال بارگذاری…</p>
   const stale=d.members.length>0&&Date.now()-Number(localStorage.lastBackup??0)>30*864e5
-  return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق خانوادگی</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
+  return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق قرض‌الحسنه قدس</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
     <main>{stale&&<p className="warn">بیش از ۳۰ روز است پشتیبان نگرفته‌اید. <Link to="/settings">پشتیبان‌گیری</Link></p>}
-      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Detail d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
+      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Profile d={d} pay={pay} editMember={editMember} editLoan={editLoan}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
     <button className="fab main" aria-label="ثبت پرداخت" onClick={()=>pay(d)}>＋ پرداخت</button></HashRouter>
 }
 createRoot(document.getElementById('root')!).render(<Lock><App/></Lock>)

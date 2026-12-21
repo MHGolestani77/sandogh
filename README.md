@@ -1,4 +1,4 @@
-# صندوق وام خانوادگی
+# صندوق قرض‌الحسنه قدس
 **اجرا:** `npm install` سپس `npm run dev` (تست: `npm test`)
 
 **دیپلوی:** کد را در شاخه master یا main مخزن GitHub قرار دهید و در Settings ← Pages منبع را GitHub Actions بگذارید.
