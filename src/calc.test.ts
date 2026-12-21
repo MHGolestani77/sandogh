@@ -17,7 +17,7 @@ test('مازاد بستانکاری و موجودی',()=>{
 })
 test('ارقام فارسی',()=>expect(toInt('۲٬۰۰۰')).toBe(2000))
 test('وام قبلی از موجودی کم نمی‌شود',()=>{
-  const old={...d,payments:[],loans:[{...loan,old:true,prepaid:4}],openings:[{id:1,amount:5_000_000}]}
-  expect(balance(old)).toBe(5_000_000)
+  const old={...d,members:[{...d.members[0],saved:20_000_000}],payments:[],loans:[{...loan,old:true,prepaid:4}],openings:[{id:1,amount:5_000_000}]}
+  expect(balance(old)).toBe(13_000_000)
   expect(statement(old,1,10).loanLeft).toBe(12_240_000)
 })

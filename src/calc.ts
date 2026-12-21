@@ -37,7 +37,9 @@ export function statement(d:Data,id:number,now:number){
   const feeDebt=sum(due.filter(c=>c.loan===undefined).map(c=>c.amount-c.paid))
   return {charges,owed,overdue,savings,loanLeft,credit,payout:savings+credit-loanLeft-feeDebt,exit}
 }
-export const balance=(d:Data)=>(d.openings?.[0]?.amount??0)+sum(d.payments.map(p=>p.amount))
+export const balance=(d:Data)=>(d.openings?.[0]?.amount??0)+sum(d.members.map(m=>m.saved??0))+sum(d.payments.map(p=>p.amount))
+  // بخشی از وام قبلی که هنوز برنگشته، در صندوق نقد نیست
+  -sum(d.loans.filter(l=>l.old).map(l=>Math.round(l.amount*(l.count-(l.prepaid??0))/l.count)))
   -sum(d.loans.filter(l=>!l.old).map(l=>l.amount-(l.upfront?l.fee:0)))-sum(d.exits.map(e=>e.payout))
 export function feeIncome(d:Data,now:number){
   return Math.round(sum(d.loans.map(l=>{

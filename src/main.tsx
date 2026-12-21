@@ -41,13 +41,15 @@ function download(name:string,text:string,type:string){
 async function editMember(m?:Member){
   const now=monthOf()
   const v=await form(m?'ویرایش عضو':'عضو جدید',[
-    {k:'name',label:'نام',v:m?.name},{k:'phone',label:'موبایل',type:'num',v:m?.phone},{k:'note',label:'توضیحات',v:m?.note},
+    {k:'name',label:'نام',v:m?.name},{k:'phone',label:'موبایل',type:'tel',v:m?.phone},{k:'note',label:'توضیحات',v:m?.note},
     {k:'join',label:'ماه عضویت',v:M(m?.join??now)},{k:'feeFrom',label:'محاسبه حق عضویت در برنامه از ماه',v:M(m?.feeFrom??m?.join??now)},
     {k:'saved',label:'پس‌انداز قبل از این ماه',type:'num',v:m?.saved??0}])
   if(!v) return
   const join=parseM(v.join), feeFrom=parseM(v.feeFrom)
   if(!v.name||join===null||feeFrom===null) return alert('نام یا ماه نادرست است (مثال: 1405/9)')
   const row={name:v.name,phone:v.phone,note:v.note,join,feeFrom,saved:toInt(v.saved)}
+  const d=await readAll() as Data
+  if(balance({...d,members:[...d.members.filter(x=>x.id!==m?.id),{...row,id:m?.id}]})<0) return alert('با این پس‌انداز، موجودی صندوق منفی می‌شود')
   if(m) await db.members.update(m.id!,row); else await db.members.add(row)
 }
 async function editLoan(d:Data,memberId:number,l?:Loan){
@@ -59,7 +61,7 @@ async function editLoan(d:Data,memberId:number,l?:Loan){
   const amount=toInt(v.amount), count=toInt(v.count), start=parseM(v.start), old=!!v.old, prepaid=old?toInt(v.prepaid):0
   if(!amount||count<1||count>600||prepaid>count||start===null) return alert('مقادیر وام نادرست است')
   const row:Loan={...(l?.id?{id:l.id}:{}),memberId,amount,count,start,old,prepaid,upfront:!!v.upfront,fee:l&&l.amount===amount?l.fee:loanFee(amount)}
-  if(balance({...d,loans:[...d.loans.filter(x=>x.id!==l?.id),row]})<0) return alert('موجودی صندوق کافی نیست')
+  if(balance({...d,loans:[...d.loans.filter(x=>x.id!==l?.id),row]})<0) return alert(old?'موجودی کافی نیست؛ ابتدا پس‌انداز قبلی اعضا را ثبت کنید':'موجودی صندوق کافی نیست')
   await db.loans.put(row)
 }
 async function pay(d:Data,id?:number){
@@ -155,7 +157,7 @@ function Settings({d}:{d:Data}){
     if(v&&toInt(v.a)) await db.fees.put({from:monthOf()+1,amount:toInt(v.a)})
   }
   async function opening(){
-    const v=await form('موجودی اولیه صندوق',[{k:'a',label:'پول نقد موجود در شروع کار با برنامه',type:'num',v:d.openings?.[0]?.amount??0}])
+    const v=await form('موجودی اولیه صندوق',[{k:'a',label:'پول اضافه صندوق، غیر از پس‌انداز قبلی اعضا',type:'num',v:d.openings?.[0]?.amount??0}])
     if(!v) return
     const row={id:1,amount:toInt(v.a)}
     if(balance({...d,openings:[row]})<0) return alert('موجودی منفی می‌شود')
