@@ -41,7 +41,7 @@ function download(name:string,text:string,type:string){
 async function editMember(m?:Member){
   const now=monthOf()
   const v=await form(m?'ویرایش عضو':'عضو جدید',[
-    {k:'name',label:'نام',v:m?.name},{k:'phone',label:'موبایل',type:'tel',v:m?.phone},{k:'note',label:'توضیحات',v:m?.note},
+    {k:'name',label:'نام و نام خانوادگی',v:m?.name},{k:'phone',label:'موبایل',type:'tel',v:m?.phone},{k:'note',label:'توضیحات',v:m?.note},
     {k:'join',label:'ماه عضویت',v:M(m?.join??now)},{k:'feeFrom',label:'محاسبه حق عضویت در برنامه از ماه',v:M(m?.feeFrom??m?.join??now)},
     {k:'saved',label:'پس‌انداز قبل از این ماه',type:'num',v:m?.saved??0}])
   if(!v) return
@@ -82,11 +82,14 @@ function Home({d}:{d:Data}){
     <section className="hero"><span>موجودی صندوق</span><b>{T(cash)}</b>
       <div className="bar"><i style={{width:pct+'%'}}/></div>
       <div className="legend"><span>نقد: {pct.toLocaleString('fa-IR')}٪</span><span>در گردش وام: {T(lent)}</span></div></section>
-    <div className="grid">{stats.slice(1).map(([t,v])=><div className="card stat" key={t}><span>{t}</span><b className={t==='معوقات'&&v?'bad':''}>{T(v)}</b></div>)}</div>
+    <div className="grid">
+      <div className="card stat"><span>وام‌های پرداختی ({d.loans.length.toLocaleString('fa-IR')} فقره)</span><b>{T(sum(d.loans.map(l=>l.amount)))}</b></div>
+      <div className="card stat"><span>وام‌های در جریان ({all.flatMap(s=>Array.from(new Set(s.charges.filter(c=>c.loan&&c.paid<c.amount).map(c=>c.loan)))).length.toLocaleString('fa-IR')} فقره)</span><b>{T(lent)}</b><span>مانده‌ی بازپرداخت</span></div>
+      {stats.slice(1).filter(x=>x[0]!=='مانده وام‌ها').map(([t,v])=><div className="card stat" key={t}><span>{t}</span><b className={t==='معوقات'&&v?'bad':''}>{T(v)}</b></div>)}</div>
   </>
 }
 
-function Members({d,debtors}:{d:Data;debtors?:boolean}){
+function Members({d,debtors,only}:{d:Data;debtors?:boolean;only?:number}){
   const now=monthOf()
   async function leave(id:number){
     const s=statement(d,id,now)
@@ -101,16 +104,22 @@ function Members({d,debtors}:{d:Data;debtors?:boolean}){
     await db.payments.delete(p.id!)
   }
   const removeLoan=async(l:Loan)=>{ if(confirm('وام '+T(l.amount)+' حذف شود؟ پرداخت‌ها به‌صورت بستانکاری می‌مانند.')) await db.loans.delete(l.id!) }
-  const list=d.members.map(m=>({m,s:statement(d,m.id!,now)})).filter(x=>!debtors||x.s.owed>x.s.credit)
+  const list=d.members.map(m=>({m,s:statement(d,m.id!,now)})).filter(x=>only?x.m.id===only:!debtors||x.s.owed>x.s.credit)
+  if(!debtors&&!only) return <>
+    <button className="main" onClick={()=>editMember()}>افزودن عضو</button>
+    {!list.length&&<p>هنوز عضوی ثبت نشده است.</p>}
+    <div className="grid" style={{marginTop:'.85rem'}}>{list.map(({m,s})=><Link className="card" key={m.id} to={'/member/'+m.id}>
+      <div className="who"><b>{m.name.charAt(0)}</b><div><strong>{m.name}</strong><small>پس‌انداز: {T(s.savings)}</small></div><span className={'badge '+(s.overdue?'bad':s.owed?'warn':'ok')}>{s.exit?'خارج‌شده':s.overdue?'معوق':s.owed?'بدهکار':'تسویه'}</span></div></Link>)}</div>
+  </>
   return <>
-    {!debtors&&<button className="main" onClick={()=>editMember()}>افزودن عضو</button>}
+    {!debtors&&!only&&<button className="main" onClick={()=>editMember()}>افزودن عضو</button>}
     {!list.length&&<p>{debtors?'بدهکاری وجود ندارد.':'هنوز عضوی ثبت نشده است.'}</p>}
     <div className="grid">{list.map(({m,s})=><div className="card" key={m.id}>
       <div className="who"><b>{m.name.charAt(0)}</b><div><strong>{m.name}</strong><small>{m.phone}</small></div>
       <span className={'badge '+(s.overdue?'bad':s.owed?'warn':'ok')}>{s.exit?'خارج‌شده':s.overdue?'معوق':s.owed?'در انتظار پرداخت':'تسویه'}</span></div>
       <span className="due">قابل پرداخت: {T(Math.max(0,s.owed-s.credit))}</span>
       <span>پس‌انداز: {T(s.savings)} | بستانکاری: {T(s.credit)}</span>
-      <Link to={'/statement/'+m.id}>صورت‌حساب</Link>
+      {debtors&&<Link to={'/member/'+m.id}>جزئیات عضو</Link>}
       {d.loans.filter(l=>l.memberId===m.id).map(l=>{
         const c=s.charges.filter(x=>x.loan===l.id), paid=sum(c.map(x=>x.paid)), next=c.find(x=>x.paid<x.amount), total=sum(installments(l))
         return <div key={l.id}><span>وام {T(l.amount)}، مانده {T(total-paid)}، {c.filter(x=>x.paid<x.amount).length} قسط{next&&`، سررسید ${M(next.month)}`}</span><progress value={paid} max={total}/>
@@ -121,11 +130,16 @@ function Members({d,debtors}:{d:Data;debtors?:boolean}){
   </>
 }
 
+function Detail({d}:{d:Data}){
+  const id=Number(useParams().id)
+  return <><Link to="/members">بازگشت به اعضا</Link><Members d={d} only={id}/><Statement d={d}/></>
+}
 function Statement({d}:{d:Data}){
   const id=Number(useParams().id), m=d.members.find(x=>x.id===id)
   if(!m) return <p>عضو پیدا نشد.</p>
   const s=statement(d,id,monthOf())
   return <div className="card"><b>صورت‌حساب {m.name}</b><span>تاریخ: {new Date().toLocaleDateString('fa-IR')}</span>
+    <span>تاریخ عضویت: {M(m.join)}</span><span>دفعات دریافت وام: {d.loans.filter(l=>l.memberId===id).length.toLocaleString('fa-IR')}</span>
     <span>پس‌انداز: {T(s.savings)}</span><span>مانده وام: {T(s.loanLeft)}</span><span>بدهی تا این ماه: {T(Math.max(0,s.owed-s.credit))}</span><span>بستانکاری: {T(s.credit)}</span>
     <b>سررسیدها</b>{s.charges.map((c,i)=><div className="line" key={i}><span>{M(c.month)} {c.loan?'قسط':'حق عضویت'}</span><span>{T(c.amount)}</span><span>{c.paid===c.amount?'پرداخت‌شده':c.paid?'ناقص':c.month<monthOf()?'معوق':'سررسیدنشده'}</span></div>)}
     <b>پرداخت‌ها</b>{d.payments.filter(p=>p.memberId===id).map(p=><div className="line" key={p.id}><span>{new Date(p.date).toLocaleDateString('fa-IR')}</span><span>{T(p.amount)}</span></div>)}
@@ -195,7 +209,7 @@ function App(){
   const stale=d.members.length>0&&Date.now()-Number(localStorage.lastBackup??0)>30*864e5
   return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق خانوادگی</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
     <main>{stale&&<p className="warn">بیش از ۳۰ روز است پشتیبان نگرفته‌اید. <Link to="/settings">پشتیبان‌گیری</Link></p>}
-      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/statement/:id" element={<Statement d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
+      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Detail d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
     <button className="fab main" aria-label="ثبت پرداخت" onClick={()=>pay(d)}>＋ پرداخت</button></HashRouter>
 }
 createRoot(document.getElementById('root')!).render(<Lock><App/></Lock>)
