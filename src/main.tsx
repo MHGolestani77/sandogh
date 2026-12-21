@@ -11,7 +11,21 @@ import {Data,Member,Loan,monthOf,statement,balance,feeIncome,loanFee,installment
 import {validate} from './validate'
 import {form} from './form'
 
-const update=registerSW({onNeedRefresh(){ if(confirm('نسخه جدید آماده است. به‌روزرسانی شود؟')) update(true) }})
+declare const __APP_VERSION__:string
+const V=__APP_VERSION__
+const update=registerSW({
+  async onNeedRefresh(){
+    if(await form('نسخه جدید برنامه آماده است. اطلاعات شما حفظ می‌شود.',[],'به‌روزرسانی','بعداً')) update(true)
+  },
+  onRegisteredSW(_url,reg){
+    if(!reg) return
+    const check=()=>{ if(navigator.onLine) reg.update().catch(()=>{}) }
+    setInterval(check,3600_000)
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden) check() })
+  }
+})
+if(localStorage.version&&localStorage.version!==V) form('برنامه به نسخه '+V+' به‌روزرسانی شد.',[],'باشه','بستن')
+localStorage.version=V
 navigator.storage?.persist?.()
 const T=(n:number)=>n.toLocaleString('fa-IR')+' تومان'
 const M=(k:number)=>`${Math.floor(k/12)}/${k%12+1}`
@@ -152,6 +166,7 @@ function Settings({d}:{d:Data}){
     <label>ظاهر<select defaultValue={localStorage.theme??''} onChange={e=>{localStorage.theme=e.target.value;theme()}}><option value="">مطابق دستگاه</option><option value="light">روشن</option><option value="dark">تیره</option></select></label>
     <button onClick={pin}>قفل PIN</button><button onClick={backup}>دریافت پشتیبان</button><button onClick={csv}>خروجی CSV</button>
     <label>بازیابی پشتیبان<input type="file" accept=".json" onChange={e=>restore(e.target.files?.[0])}/></label>
+    <span>نسخه برنامه: {V}</span>
     <span>نصب در iOS: در Safari دکمه Share و سپس Add to Home Screen.</span>
   </div>
 }
