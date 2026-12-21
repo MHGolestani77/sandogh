@@ -9,8 +9,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22}
+      - uses: actions/configure-pages@v5
+        id: pages
       - run: npm install && npm test && npm run build
-        env: {BASE_PATH: "/${{ github.event.repository.name }}/"}
+        env: {BASE_PATH: "${{ steps.pages.outputs.base_path }}/"}
       - uses: actions/upload-pages-artifact@v3
         with: {path: dist}
       - uses: actions/deploy-pages@v4
