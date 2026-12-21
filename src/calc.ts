@@ -1,7 +1,7 @@
 export type Member={id?:number;name:string;phone:string;join:number;note?:string;feeFrom?:number;saved?:number}
-export type Loan={id?:number;memberId:number;amount:number;fee:number;count:number;start:number;upfront:boolean;old?:boolean;prepaid?:number}
+export type Loan={id?:number;memberId:number;amount:number;fee:number;count:number;start:number;upfront:boolean;old?:boolean;prepaid?:number;date?:string}
 export type Payment={id?:number;memberId:number;amount:number;date:string}
-export type Exit={id?:number;memberId:number;month:number;payout:number}
+export type Exit={id?:number;memberId:number;month:number;payout:number;date?:string}
 export type Fee={from:number;amount:number}
 export type Data={members:Member[];loans:Loan[];payments:Payment[];exits:Exit[];fees:Fee[];openings?:{id:number;amount:number}[]}
 
@@ -37,10 +37,29 @@ export function statement(d:Data,id:number,now:number){
   const feeDebt=sum(due.filter(c=>c.loan===undefined).map(c=>c.amount-c.paid))
   return {charges,owed,overdue,savings,loanLeft,credit,payout:savings+credit-loanLeft-feeDebt,exit}
 }
-export const balance=(d:Data)=>(d.openings?.[0]?.amount??0)+sum(d.members.map(m=>m.saved??0))+sum(d.payments.map(p=>p.amount))
-  // بخشی از وام قبلی که هنوز برنگشته، در صندوق نقد نیست
-  -sum(d.loans.filter(l=>l.old).map(l=>Math.round(l.amount*(l.count-(l.prepaid??0))/l.count)))
-  -sum(d.loans.filter(l=>!l.old).map(l=>l.amount-(l.upfront?l.fee:0)))-sum(d.exits.map(e=>e.payout))
+/** تاریخ تقریبی اول ماه شمسی، برای رکوردهایی که تاریخ دقیق ندارند */
+export const monthDate=(k:number)=>{const m=k%12; return new Date(Date.UTC(Math.floor(k/12)+621,2,21+(m<6?m*31:186+(m-6)*30)+1,12)).toISOString()}
+export type Entry={title:string;memberId?:number;amount:number;date?:string;approx?:boolean}
+/** همه‌ی ورود و خروج‌های نقدی صندوق (قدیمی‌ترین اول). موجودی = جمع همین ردیف‌ها */
+export function ledger(d:Data):Entry[]{
+  const at=(date:string|undefined,month:number)=>date?{date}:{date:monthDate(month),approx:true}
+  const rows:Entry[]=[]
+  for(const m of d.members) if(m.saved) rows.push({title:'پس‌انداز قبلی',memberId:m.id,amount:m.saved,...at(undefined,m.feeFrom??m.join)})
+  for(const l of d.loans){
+    const when=at(l.date,l.start-1), memberId=l.memberId
+    if(l.old) rows.push({title:'وام قبلی (مانده‌ی برنگشته)',memberId,amount:-Math.round(l.amount*(l.count-(l.prepaid??0))/l.count),...when})
+    else{
+      rows.push({title:'پرداخت وام',memberId,amount:-l.amount,...when})
+      if(l.upfront) rows.push({title:'کارمزد کسرشده از وام',memberId,amount:l.fee,...when})
+    }
+  }
+  for(const p of d.payments) rows.push({title:'واریز عضو',memberId:p.memberId,amount:p.amount,date:p.date||undefined})
+  for(const e of d.exits) rows.push({title:'تسویه خروج عضو',memberId:e.memberId,amount:-e.payout,...at(e.date,e.month)})
+  rows.sort((a,b)=>(a.date??'').localeCompare(b.date??''))
+  const opening=d.openings?.[0]?.amount
+  return opening?[{title:'موجودی اولیه',amount:opening},...rows]:rows
+}
+export const balance=(d:Data)=>sum(ledger(d).map(x=>x.amount))
 export function feeIncome(d:Data,now:number){
   return Math.round(sum(d.loans.map(l=>{
     if(l.upfront) return l.fee

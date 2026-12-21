@@ -12,6 +12,7 @@ import {Data,Member,Loan,monthOf,statement,balance,feeIncome,loanFee,installment
 import {validate} from './validate'
 import {form} from './form'
 import {Profile} from './profile'
+import {Ledger} from './ledger'
 const splash=document.getElementById('splash')
 setTimeout(()=>{splash?.classList.add('hide');setTimeout(()=>splash?.remove(),500)},1200)
 
@@ -59,11 +60,11 @@ async function editLoan(d:Data,memberId:number,l?:Loan){
   const v=await form(l?'ویرایش وام':'وام جدید',[
     {k:'amount',label:'مبلغ وام',type:'num',v:l?.amount??20000000},{k:'count',label:'تعداد اقساط',type:'num',v:l?.count??10},
     {k:'start',label:'ماه اولین قسط',v:M(l?.start??monthOf()+1)},{k:'upfront',label:'کارمزد هنگام پرداخت کسر شود',type:'check',v:l?.upfront},
-    {k:'old',label:'وام قبلی (از موجودی کم نشود)',type:'check',v:l?.old},{k:'prepaid',label:'اقساط پرداخت‌شده قبلی (فقط وام قبلی)',type:'num',v:l?.prepaid??0}])
+    {k:'old',label:'وام قبلی (پیش از شروع برنامه؛ فقط مانده کم می‌شود)',type:'check',v:l?.old},{k:'prepaid',label:'اقساط پرداخت‌شده قبلی (فقط وام قبلی)',type:'num',v:l?.prepaid??0}])
   if(!v) return
   const amount=toInt(v.amount), count=toInt(v.count), start=parseM(v.start), old=!!v.old, prepaid=old?toInt(v.prepaid):0
   if(!amount||count<1||count>600||prepaid>count||start===null) return alert('مقادیر وام نادرست است')
-  const row:Loan={...(l?.id?{id:l.id}:{}),memberId,amount,count,start,old,prepaid,upfront:!!v.upfront,fee:l&&l.amount===amount?l.fee:loanFee(amount)}
+  const row:Loan={...(l?.id?{id:l.id}:{}),memberId,amount,count,start,old,prepaid,upfront:!!v.upfront,fee:l&&l.amount===amount?l.fee:loanFee(amount),date:l?l.date:new Date().toISOString()}
   if(balance({...d,loans:[...d.loans.filter(x=>x.id!==l?.id),row]})<0) return alert(old?'موجودی کافی نیست؛ ابتدا پس‌انداز قبلی اعضا را ثبت کنید':'موجودی صندوق کافی نیست')
   await db.loans.put(row)
 }
@@ -98,7 +99,7 @@ function Members({d,debtors}:{d:Data;debtors?:boolean}){
     const s=statement(d,id,now)
     if(s.payout<0) return alert('ابتدا بدهی تسویه شود: '+T(-s.payout))
     if(s.payout>balance(d)) return alert('موجودی صندوق کافی نیست')
-    if(confirm('خروج از صندوق و پرداخت '+T(s.payout)+'؟')) await db.exits.add({memberId:id,month:now,payout:s.payout})
+    if(confirm('خروج از صندوق و پرداخت '+T(s.payout)+'؟')) await db.exits.add({memberId:id,month:now,payout:s.payout,date:new Date().toISOString()})
   }
   async function undo(id:number){
     const p=d.payments.filter(x=>x.memberId===id).at(-1)
@@ -194,9 +195,9 @@ function App(){
   const d=useLiveQuery(readAll) as Data|undefined
   if(!d) return <p>در حال بارگذاری…</p>
   const stale=d.members.length>0&&Date.now()-Number(localStorage.lastBackup??0)>30*864e5
-  return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق قرض‌الحسنه قدس</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
+  return <HashRouter><header><img src={import.meta.env.BASE_URL+'icon.svg'} alt=""/>صندوق قرض‌الحسنه قدس</header><nav>{[['/','داشبورد','M4 11l8-7 8 7v9H4z'],['/collect','وصولی ماه','M5 4h14v16H5zM8 12l3 3 5-6'],['/members','اعضا','M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-9 14-9 14 0M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6'],['/ledger','گردش','M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4'],['/settings','تنظیمات','M4 7h16M4 17h16M9 4v6M15 14v6']].map(([to,t,icon])=><NavLink key={to} to={to} end><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg>{t}</NavLink>)}</nav>
     <main>{stale&&<p className="warn">بیش از ۳۰ روز است پشتیبان نگرفته‌اید. <Link to="/settings">پشتیبان‌گیری</Link></p>}
-      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Profile d={d} pay={pay} editMember={editMember} editLoan={editLoan}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
+      <Routes><Route path="/" element={<Home d={d}/>}/><Route path="/collect" element={<Members d={d} debtors/>}/><Route path="/members" element={<Members d={d}/>}/><Route path="/member/:id" element={<Profile d={d} pay={pay} editMember={editMember} editLoan={editLoan}/>}/><Route path="/ledger" element={<Ledger d={d}/>}/><Route path="/settings" element={<Settings d={d}/>}/></Routes></main>
     <button className="fab main" aria-label="ثبت پرداخت" onClick={()=>pay(d)}>＋ پرداخت</button></HashRouter>
 }
 createRoot(document.getElementById('root')!).render(<Lock><App/></Lock>)

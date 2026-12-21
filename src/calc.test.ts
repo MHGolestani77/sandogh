@@ -1,5 +1,5 @@
 import {test,expect} from 'vitest'
-import {installments,loanFee,statement,balance,toInt,Data} from './calc'
+import {installments,loanFee,statement,balance,ledger,monthDate,monthOf,toInt,Data} from './calc'
 const loan={id:1,memberId:1,amount:20_000_000,fee:400_000,count:10,start:10,upfront:false}
 const d:Data={members:[{id:1,name:'الف',phone:'',join:10}],loans:[loan],payments:[{memberId:1,amount:2_100_000,date:''}],exits:[],fees:[]}
 test('کارمزد و اقساط',()=>{
@@ -20,4 +20,14 @@ test('وام قبلی از موجودی کم نمی‌شود',()=>{
   const old={...d,members:[{...d.members[0],saved:20_000_000}],payments:[],loans:[{...loan,old:true,prepaid:4}],openings:[{id:1,amount:5_000_000}]}
   expect(balance(old)).toBe(13_000_000)
   expect(statement(old,1,10).loanLeft).toBe(12_240_000)
+})
+test('پرداخت وام از موجودی کم می‌شود و در گردش می‌آید',()=>{
+  const base:Data={members:[{id:1,name:'الف',phone:'',join:10}],loans:[],payments:[{memberId:1,amount:30_000_000,date:'2026-01-01T00:00:00Z'}],exits:[],fees:[]}
+  const l={...loan,date:'2026-02-01T00:00:00Z'}
+  expect(balance({...base,loans:[l]})).toBe(10_000_000)
+  expect(balance({...base,loans:[{...l,upfront:true}]})).toBe(10_400_000)
+  expect(ledger({...base,loans:[l]}).map(x=>x.amount)).toEqual([30_000_000,-20_000_000])
+})
+test('تاریخ تقریبی در همان ماه شمسی است',()=>{
+  for(let k=1400*12;k<1420*12;k++) expect(monthOf(new Date(monthDate(k)))).toBe(k)
 })

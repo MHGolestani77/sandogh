@@ -18,7 +18,7 @@ export function Profile({d,pay,editMember,editLoan}:Props){
   async function leave(){
     if(s.payout<0) return alert('ابتدا بدهی تسویه شود: '+T(-s.payout))
     if(s.payout>balance(d)) return alert('موجودی صندوق کافی نیست')
-    if(confirm('خروج از صندوق و پرداخت '+T(s.payout)+'؟')) await db.exits.add({memberId:id,month:now,payout:s.payout})
+    if(confirm('خروج از صندوق و پرداخت '+T(s.payout)+'؟')) await db.exits.add({memberId:id,month:now,payout:s.payout,date:new Date().toISOString()})
   }
   async function undo(){
     const p=payments.at(-1)
